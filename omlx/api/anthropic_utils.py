@@ -736,6 +736,16 @@ def is_auto_mode_classifier_request(request: MessagesRequest) -> bool:
     return _AUTO_MODE_CLASSIFIER_MARKER in system_text
 
 
+_STOP_CONDITION_MARKER = "you are evaluating a stop-condition hook in claude code"
+
+
+def is_stop_condition_request(request: MessagesRequest) -> bool:
+    """Match the check Claude Code runs for /goal and prompt-based Stop hooks."""
+    if request.tools or not request.system:
+        return False
+    return _STOP_CONDITION_MARKER in _extract_system_text(request.system).lower()
+
+
 def _normalize_in_messages_system(
     request: MessagesRequest,
     *,

@@ -1755,6 +1755,20 @@ def test_anthropic_auto_mode_classifier_gets_thinking_budget(monkeypatch):
     assert "thinking_budget" not in kwargs
 
 
+def test_anthropic_stop_condition_check_gets_thinking_budget(monkeypatch):
+    marker = "You are evaluating a stop-condition hook in Claude Code."
+    body = {
+        "system": [
+            {"type": "text", "text": "You are a Claude agent."},
+            {"type": "text", "text": marker},
+        ],
+        "messages": [{"role": "user", "content": "All tests pass"}],
+        "stream": True,
+    }
+    kwargs = _anthropic_preflight_kwargs(monkeypatch, body)
+    assert kwargs["thinking_budget"] == 512
+
+
 @pytest.mark.parametrize(
     "output_config, thinking, expected",
     [
