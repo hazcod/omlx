@@ -380,6 +380,13 @@ def test_pending_snapshot_releases_before_chunk_sizing():
     assert n == _guard_call(ns, n, kv_len=260096) == 255
 
 
+def test_packed_probe_does_not_wait_for_pending_snapshots():
+    ns = _throttle_ctx(current=0, hard=24 * _GB, samples_bpt=64 * 1024)
+    ns._fake_current = Scheduler._prefill_peak_target(ns) + 20 * 1024**2
+    _with_pending_snapshot(ns)
+    assert _call(ns, 255, kv_len=260096, probe=True) == 32
+
+
 def test_pending_snapshot_wait_prices_only_the_remaining_tail():
     ns = _throttle_ctx(current=0, hard=10 * _GB, samples_bpt=8 * 1024**2)
     ns._fake_current = ns._prefill_abort_cap() - 16 * 1024**2
