@@ -41,6 +41,8 @@ import numpy as np
 from omlx.utils.formatting import format_bytes
 
 from ..utils.fatal import fatal_exit, is_command_buffer_error
+from .deepseek_v41_delta import CACHE_CLASS as V41_CACHE_CLASS
+from .deepseek_v41_delta import replay_slots as v41_replay_slots
 from .interface import CacheManager
 from .pooling_delta import (
     POOLING_CACHE_DELTA_CLASS,
@@ -4554,12 +4556,19 @@ class PagedSSDCacheManager(CacheManager):
         return cache_data
 
     @staticmethod
-    def _rotating_prefixes(layer_cache_types: list[str] | None) -> tuple[str, ...]:
-        return tuple(
-            f"layer_{i}_"
-            for i, kind in enumerate(layer_cache_types or ())
-            if kind in _ROTATING_CACHE_TYPES
-        )
+    def _superseded_prefixes(
+        layer_cache_types: list[str] | None, meta_states: list[tuple] | None
+    ) -> tuple[str, ...]:
+        prefixes = []
+        for i, kind in enumerate(layer_cache_types or ()):
+            if kind in _ROTATING_CACHE_TYPES:
+                prefixes.append(f"layer_{i}_")
+            elif kind == V41_CACHE_CLASS:
+                prefixes += [
+                    f"layer_{i}_state_{slot}"
+                    for slot in v41_replay_slots(meta_states[i])
+                ]
+        return tuple(prefixes)
 
     @staticmethod
     def _recurrent_prefixes(
@@ -4595,8 +4604,9 @@ class PagedSSDCacheManager(CacheManager):
     def _arrays_from_entry(
         entry: dict, skip_rotating: bool = False
     ) -> dict[str, mx.array | None]:
-        prefixes = PagedSSDCacheManager._rotating_prefixes(
-            entry["layer_cache_types"] if skip_rotating else None
+        prefixes = PagedSSDCacheManager._superseded_prefixes(
+            entry["layer_cache_types"] if skip_rotating else None,
+            entry["block_metadata"].layer_meta_states,
         )
         layout = json.loads(entry["file_metadata"].get(_COMPRESSED_LAYOUT_KEY, "{}"))
         tensors = {}
@@ -4786,6 +4796,7 @@ class PagedSSDCacheManager(CacheManager):
             skip_rotating: When True, rotating layers come back as
                 ``(None, None)`` and their windows are neither read nor
                 promoted. Stored placeholders are returned as they are.
+                V4.1's decoder replay input comes back as ``None`` as well.
                 Recurrent state is skipped too when the block is not promoted.
             lazy: When True, tensors are read from the file on first use.
 
@@ -4925,7 +4936,9 @@ class PagedSSDCacheManager(CacheManager):
 
             promote = self._hot_cache_enabled and promote_to_hot_cache
             if skip_rotating:
-                prefixes = self._rotating_prefixes(block_metadata.layer_cache_types)
+                prefixes = self._superseded_prefixes(
+                    block_metadata.layer_cache_types, block_metadata.layer_meta_states
+                )
                 if not promote:
                     prefixes += self._recurrent_prefixes(
                         layer_cache_types, block_metadata.layer_meta_states or []
@@ -5036,7 +5049,8 @@ class PagedSSDCacheManager(CacheManager):
         try:
             header = json.loads(f.read(length))
             types = json.loads(header["__metadata__"]["layer_cache_types"])
-            prefixes = PagedSSDCacheManager._rotating_prefixes(types)
+            metas = json.loads(header["__metadata__"].get("layer_meta_states", "null"))
+            prefixes = PagedSSDCacheManager._superseded_prefixes(types, metas)
             if include_recurrent:
                 prefixes += tuple(
                     f"layer_{i}_state_"
@@ -5068,7 +5082,8 @@ class PagedSSDCacheManager(CacheManager):
     ) -> tuple[int, int]:
         """Warm the pages consumed by a prefix restore.
 
-        Rotating snapshots are read from the last file only, as the restore does.
+        Rotating snapshots and V4.1's decoder replay input are read from the last
+        file only, as the restore does.
         Plain file I/O without MLX, so it can run beside inference. Returns
         the number of files and bytes read. Stops early once ``stop`` is set.
         """

@@ -40,6 +40,11 @@ def full_snapshot_slots(state):
     return len(state) if len(state) in _SLOTS.values() else None
 
 
+def replay_slots(meta):
+    """Slots of the decoder replay input, which only the last block needs."""
+    return range(7, _SLOTS.get(tuple(meta[:2]), 7))
+
+
 def compact_state(state, meta, start, end):
     """Return bounded state plus one block's rows and an absolute range record."""
     ratio = _ratio(meta)

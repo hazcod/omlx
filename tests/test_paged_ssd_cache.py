@@ -730,17 +730,28 @@ class TestPagedSSDCacheManager:
                     "layer_1_tq_k_indices": (bytes(4100), "U8", [4100]),
                     "layer_2_state_0": (bytes(2048), "U8", [2048]),
                     "layer_3_state_0": (bytes(512), "U8", [512]),
+                    "layer_4_state_6": (bytes(512), "U8", [512]),
+                    "layer_4_state_7": (bytes(4096), "U8", [4096]),
                 },
                 {
                     "layer_cache_types": json.dumps(
-                        ["RotatingKVCache", "Affine8KVCache", "RotatingKVCache", "KVCache"]
-                    )
+                        [
+                            "RotatingKVCache",
+                            "Affine8KVCache",
+                            "RotatingKVCache",
+                            "KVCache",
+                            "DeepseekV41Cache",
+                        ]
+                    ),
+                    "layer_meta_states": json.dumps(
+                        [[], [], [], [], ["deepseek_v41", "4", "1"]]
+                    ),
                 },
             )
             files.append((path, size))
         assert PagedSSDCacheManager.warm_files(
             files, threading.Event(), chunk_bytes=1024
-        ) == (3, 3 * size - 2 * (8192 + 2048))
+        ) == (3, 3 * size - 2 * (8192 + 2048 + 4096))
 
     def test_warm_files_reads_only_the_terminal_recurrent_snapshot(self, tmp_path):
         files = []

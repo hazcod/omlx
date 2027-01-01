@@ -343,6 +343,39 @@ def test_in_memory_boundary_compacts_and_rejects_corrupt_record():
         )
 
 
+@pytest.mark.parametrize("hot_cache_max_bytes", [0, 1024**2])
+def test_superseded_block_loads_without_its_replay_input(tmp_path, hot_cache_max_bytes):
+    meta = ("deepseek_v41", "4", "2")
+    replay = [mx.ones((1, 4, 8)) for _ in range(4)]
+    delta = compact_state((*_state(6), *replay), meta, 3, 6)
+
+    def open_ssd():
+        return PagedSSDCacheManager(
+            tmp_path, 1024**2, hot_cache_max_bytes=hot_cache_max_bytes
+        )
+
+    ssd = open_ssd()
+    assert ssd.save_block(
+        b"block",
+        [("__nstate__", "DeepseekV41Delta", delta)],
+        3,
+        layer_cache_types=["DeepseekV41Cache"],
+        layer_meta_states=[meta],
+    )
+    ssd.close()
+    ssd = open_ssd()
+    try:
+        for _ in range(2):
+            loaded, _ = ssd.load_block_with_metadata(b"block", skip_rotating=True)
+            assert all(tensor is None for tensor in loaded[0][2][7:11])
+            assert loaded[0][2][11].tolist() == [1, 3, 6, 1, 3, 2]
+        loaded, _ = ssd.load_block_with_metadata(b"block")
+        for got, want in zip(loaded[0][2], delta, strict=True):
+            assert got.dtype == want.dtype and mx.array_equal(got, want)
+    finally:
+        ssd.close()
+
+
 def test_cache_size_single_row_and_unaligned_batch():
     from omlx.patches.deepseek_v41.cache import DeepseekV41Cache
 
