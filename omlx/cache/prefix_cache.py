@@ -3646,6 +3646,16 @@ class BlockAwarePrefixCache(CacheManager):
                         )
                         break
 
+                    if "DeepseekV41Cache" in (layer_cache_types or ()) and any(
+                        self._is_placeholder_state(layer) for layer in block_data
+                    ):
+                        logger.warning(
+                            "Block %s has no V4.1 boundary state. "
+                            "Truncating cached prefix before this block.",
+                            block_id,
+                        )
+                        break
+
                     # Track meta_states from first and last blocks
                     # Non-sliceable caches (RotatingKVCache) need last block's meta_state
                     block_layer_meta_states = block_metadata.get("layer_meta_states")

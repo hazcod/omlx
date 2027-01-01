@@ -357,7 +357,10 @@ def test_cache_size_single_row_and_unaligned_batch():
     assert restored.size() == 8192
 
 
-def test_covered_store_repairs_blocks_stored_without_boundary_state(tmp_path):
+@pytest.mark.parametrize("lost, usable", [((3, 6, 9), None), ((6,), 3)])
+def test_covered_store_repairs_blocks_stored_without_boundary_state(
+    tmp_path, lost, usable
+):
     apply_patch()
     mx.random.seed(18)
     model = LanguageModel(tiny())
@@ -379,14 +382,14 @@ def test_covered_store_repairs_blocks_stored_without_boundary_state(tmp_path):
     def extract(cache):
         return Scheduler._extract_cache_states(SimpleNamespace(model_name=name), cache)
 
-    def prefill_and_store(request_id, lose_snapshots=False):
+    def prefill_and_store(request_id, lost=()):
         state = model.make_cache()
         for end in range(3, 13, 3):
             mx.eval(model._omlx_prefill(mx.array([tokens[end - 3 : end]]), cache=state))
             assert store.save(request_id, end, state, extract, block_size=3)
         _wait_empty(lambda: store._pending_writes)
-        if lose_snapshots:
-            store.cleanup_all()
+        for end in lost:
+            store._file_path(request_id, end).unlink()
         full, cfg = extract(state)
         prefix.store_cache(
             request_id,
@@ -405,8 +408,9 @@ def test_covered_store_repairs_blocks_stored_without_boundary_state(tmp_path):
         return prefix.reconstruct_cache(table)
 
     try:
-        prefill_and_store("lost", lose_snapshots=True)
-        assert restore("broken") is None
+        prefill_and_store("lost", lost)
+        broken = restore("broken")
+        assert (broken and broken[0].size()) == usable
         prefill_and_store("covered")
         restored = restore("repaired")
         assert restored[0].size() == 12
