@@ -1786,11 +1786,13 @@ async def _apply_cache_settings_runtime(
     loaded_models = pool.get_loaded_model_ids()
     for model_id in loaded_models:
         try:
-            await pool._unload_engine(model_id)
+            await pool.request_unload(
+                model_id, reason="cache settings changed", abort_active=False
+            )
         except Exception as e:
             logger.warning(f"Error unloading {model_id}: {e}")
 
-    return True, f"Cache settings updated. Unloaded {len(loaded_models)} models."
+    return True, f"Cache settings updated. Unloading {len(loaded_models)} models."
 
 
 def _apply_sampling_settings_runtime(

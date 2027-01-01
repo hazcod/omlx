@@ -16,6 +16,7 @@ import omlx.server  # noqa: F401 - ensure server module is imported first
 from omlx.admin import routes as admin_routes
 from omlx.engine_pool import EngineEntry, EnginePool
 from omlx.model_settings import ModelSettings
+from omlx.settings import GlobalSettings
 
 
 def _failed_pool() -> tuple[EnginePool, EngineEntry]:
@@ -587,6 +588,25 @@ async def test_reload_setting_on_busy_engine_defers_unload():
     assert entry.pending_unload_reason == "settings changed"
     assert entry.abort_requested is False
     entry.engine.abort_all_requests.assert_not_awaited()
+    pool._unload_engine.assert_not_awaited()
+
+    pending = pool._pending_unload_tasks["ling"]
+    await pool.release_engine("ling")
+    pool._unload_engine.assert_awaited_once_with("ling")
+    await asyncio.wait_for(pending, timeout=1)
+
+
+@pytest.mark.asyncio
+async def test_cache_settings_change_on_busy_engine_defers_unload(tmp_path):
+    pool, entry = _failed_pool()
+    entry.engine = _idle_engine()
+    entry.in_use = 1
+    pool._unload_engine = AsyncMock()
+
+    with patch.object(omlx.server._server_state, "engine_pool", pool):
+        await admin_routes._apply_cache_settings_runtime(
+            None, GlobalSettings(base_path=tmp_path)
+        )
     pool._unload_engine.assert_not_awaited()
 
     pending = pool._pending_unload_tasks["ling"]
